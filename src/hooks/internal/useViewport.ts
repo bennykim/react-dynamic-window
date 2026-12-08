@@ -1,9 +1,11 @@
 import { useCallback } from 'react';
 
+import { findFirstIndex } from '../../lib/helpers';
 import type { VisibleRange } from '../../types';
 
 type UseViewportProps = {
-  itemHeights: number[];
+  /** Prefix sums of item heights (see `createOffsets`). */
+  itemOffsets: number[];
   containerRef: React.RefObject<HTMLDivElement>;
   bufferSize: number;
   onVisibleRangeChange: (range: VisibleRange) => void;
@@ -14,7 +16,7 @@ type UseViewportReturn = {
 };
 
 export const useViewport = ({
-  itemHeights,
+  itemOffsets,
   containerRef,
   bufferSize,
   onVisibleRangeChange,
@@ -25,43 +27,25 @@ export const useViewport = ({
 
     const { scrollTop, clientHeight } = scrollElement;
     const viewportEnd = scrollTop + clientHeight;
+    const itemCount = itemOffsets.length - 1;
 
-    let start = 0;
-    let end = 0;
-    let accumulatedHeight = 0;
-    let prevAccumulatedHeight = 0;
+    // First item whose bottom reaches the viewport top.
+    const firstVisible = findFirstIndex(
+      itemCount,
+      (index) => itemOffsets[index + 1] >= scrollTop,
+    );
+    // First item that starts below the viewport; keep it as a look-ahead.
+    const firstBelow = findFirstIndex(
+      itemCount,
+      (index) => itemOffsets[index] > viewportEnd,
+    );
+    const end = Math.min(itemCount, firstBelow + 1);
 
-    for (let i = 0; i < itemHeights.length; i++) {
-      const currentHeight = itemHeights[i];
-      accumulatedHeight += currentHeight;
-
-      const itemTop = prevAccumulatedHeight;
-      const itemBottom = accumulatedHeight;
-      const isItemVisible =
-        (itemTop <= viewportEnd && itemBottom >= scrollTop) ||
-        (itemTop <= scrollTop && itemBottom >= viewportEnd);
-
-      if (isItemVisible && start === 0) {
-        start = i === 0 || scrollTop <= itemTop ? 0 : i;
-      }
-
-      if (itemTop > viewportEnd && end === 0) {
-        end = i + 1;
-        break;
-      }
-
-      prevAccumulatedHeight = accumulatedHeight;
-    }
-
-    end = end || itemHeights.length;
-
-    const newRange = {
-      start: Math.max(0, start - bufferSize),
-      end: Math.min(itemHeights.length, end + bufferSize),
-    };
-
-    onVisibleRangeChange(newRange);
-  }, [itemHeights, bufferSize, containerRef, onVisibleRangeChange]);
+    onVisibleRangeChange({
+      start: Math.max(0, Math.min(firstVisible, end) - bufferSize),
+      end: Math.min(itemCount, end + bufferSize),
+    });
+  }, [itemOffsets, bufferSize, containerRef, onVisibleRangeChange]);
 
   return {
     calculateVisibleRange,

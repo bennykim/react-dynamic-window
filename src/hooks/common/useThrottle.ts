@@ -1,35 +1,41 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 type Throttle = (...args: unknown[]) => void;
 
+/**
+ * Leading + trailing throttle. The trailing call always runs the latest
+ * `callback`, and a pending call is cancelled on unmount.
+ */
 export const useThrottle = <T extends Throttle>(
   callback: T,
   delay: number,
 ): ((...args: Parameters<T>) => void) => {
-  const lastRun = useRef(0);
-  const timeoutId = useRef<NodeJS.Timeout>();
+  const callbackRef = useRef(callback);
+  const lastRunRef = useRef(0);
+  const timeoutIdRef = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    callbackRef.current = callback;
+  }, [callback]);
+
+  useEffect(() => () => clearTimeout(timeoutIdRef.current), []);
 
   return useCallback(
     (...args: Parameters<T>) => {
-      const now = Date.now();
+      const elapsed = Date.now() - lastRunRef.current;
+      clearTimeout(timeoutIdRef.current);
 
-      if (now - lastRun.current >= delay) {
-        callback(...args);
-        lastRun.current = now;
-      } else {
-        if (timeoutId.current) {
-          clearTimeout(timeoutId.current);
-        }
-
-        timeoutId.current = setTimeout(
-          () => {
-            callback(...args);
-            lastRun.current = Date.now();
-          },
-          delay - (now - lastRun.current),
-        );
+      if (elapsed >= delay) {
+        lastRunRef.current = Date.now();
+        callbackRef.current(...args);
+        return;
       }
+
+      timeoutIdRef.current = setTimeout(() => {
+        lastRunRef.current = Date.now();
+        callbackRef.current(...args);
+      }, delay - elapsed);
     },
-    [callback, delay],
+    [delay],
   );
 };

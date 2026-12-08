@@ -60,5 +60,10 @@ export type ReactDynamicWindowProps<T> = {
   controls?: ReactDynamicWindowControls;
   onLoadMore?: LoadMoreHandler;
   onLoadLatest?: () => Promise<boolean>;
+  /**
+   * Stable React key per item. Without it rows are keyed by position, so
+   * prepending items re-uses each row's DOM for different data.
+   */
+  getItemKey?: (item: T, index: number) => React.Key;
   children?: WindowItemChildrenProps<T> | React.ReactNode;
 };

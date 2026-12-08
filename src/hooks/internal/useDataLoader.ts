@@ -36,7 +36,7 @@ export const useDataLoader = ({
   const previousTotalRef = useRef(totalItems);
   const scrollTopRef = useRef(0);
   const isManualScrollRef = useRef(false);
-  const loadMoreIdRef = useRef(0);
+  const loadIdRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -76,34 +76,69 @@ export const useDataLoader = ({
     loadTypeRef,
   ]);
 
-  useEffect(() => {
-    const checkTopAndLatestData = async () => {
-      const scrollElement = containerRef.current;
-      if (!scrollElement || isLoadingRef.current || !onLoadLatest) return;
+  // Every load takes a token and only the newest token may release the lock,
+  // so a late settle can never unlock a different load still in flight.
+  const beginLoad = useCallback(
+    (loadType: LoadType) => {
+      loadTypeRef.current = loadType;
+      isLoadingRef.current = true;
+      loadIdRef.current += 1;
+      return loadIdRef.current;
+    },
+    [isLoadingRef, loadTypeRef],
+  );
 
-      const { scrollTop } = scrollElement;
-      const isAtTop = scrollTop === 0;
-
-      if (isAtTop && hasLatestData) {
-        isLoadingRef.current = true;
-        try {
-          const hasMoreData = await onLoadLatest();
-          if (!hasMoreData) {
-            isLoadingRef.current = false;
-          }
-        } catch (error) {
-          isLoadingRef.current = false;
-          console.error('Failed to load latest data:', error);
-        }
+  const endLoad = useCallback(
+    (loadId: number) => {
+      if (loadIdRef.current === loadId) {
+        isLoadingRef.current = false;
       }
-    };
+    },
+    [isLoadingRef],
+  );
 
-    checkTopAndLatestData();
-    /* eslint-disable react-hooks/exhaustive-deps */
-    // These refs are excluded from dependencies since their values are modified
-    // as a result/outcome of this callback's execution
-    // - isLoadingRef: Loading state ref
-  }, [containerRef, hasLatestData, onLoadLatest]);
+  const loadLatest = useCallback(async () => {
+    if (!onLoadLatest) return;
+
+    const loadId = beginLoad(ENTRY_TYPE.PREPEND);
+    try {
+      const hasMoreData = await onLoadLatest();
+      if (!hasMoreData) {
+        endLoad(loadId);
+      }
+    } catch (error) {
+      console.error('Failed to load latest data:', error);
+      endLoad(loadId);
+    }
+  }, [onLoadLatest, beginLoad, endLoad]);
+
+  const loadMore = useCallback(() => {
+    if (!onLoadMore) return;
+
+    const loadId = beginLoad(ENTRY_TYPE.APPEND);
+    const result = onLoadMore();
+
+    // A sync handler keeps the lock until `totalItems` changes. A promise
+    // also releases it once settled, so a load that adds nothing (end of
+    // list, failed request) cannot block every later load.
+    if (!isPromiseLike(result)) return;
+
+    // Defer past React's commit of any data set inside the handler.
+    const release = () => setTimeout(() => endLoad(loadId), 0);
+    Promise.resolve(result).then(release, (error: unknown) => {
+      console.error('Failed to load more data:', error);
+      release();
+    });
+  }, [onLoadMore, beginLoad, endLoad]);
+
+  useEffect(() => {
+    const scrollElement = containerRef.current;
+    if (!scrollElement || isLoadingRef.current || !hasLatestData) return;
+
+    if (scrollElement.scrollTop === 0) {
+      loadLatest();
+    }
+  }, [containerRef, isLoadingRef, hasLatestData, loadLatest]);
 
   const handleInfiniteScroll = useCallback(async () => {
     const scrollElement = containerRef.current;
@@ -116,59 +151,30 @@ export const useDataLoader = ({
     const isScrollingUp = scrollTop < scrollTopRef.current;
     scrollTopRef.current = scrollTop;
 
-    if (onLoadMore && bottomScrollPercentage > threshold) {
-      loadTypeRef.current = ENTRY_TYPE.APPEND;
-      isLoadingRef.current = true;
-
-      const loadId = ++loadMoreIdRef.current;
-      const result = onLoadMore();
-
-      // A sync handler keeps the lock until `totalItems` changes. A promise
-      // also releases it once settled, so a load that adds nothing (end of
-      // list, failed request) cannot block every later load.
-      if (isPromiseLike(result)) {
-        const releaseLock = () => {
-          // Defer past React's commit of any data set inside the handler,
-          // and ignore a settle that belongs to an outdated load.
-          setTimeout(() => {
-            if (loadMoreIdRef.current === loadId) {
-              isLoadingRef.current = false;
-            }
-          }, 0);
-        };
-
-        Promise.resolve(result).then(releaseLock, (error: unknown) => {
-          console.error('Failed to load more data:', error);
-          releaseLock();
-        });
-      }
+    if (onLoadMore && bottomScrollPercentage >= threshold) {
+      loadMore();
       return;
     }
 
+    // `undefined` keeps the legacy behavior of loading whenever asked;
+    // an explicit `false` means there is nothing newer to fetch.
+    const mayHaveLatestData = hasLatestData !== false;
     if (
-      onLoadLatest &&
+      mayHaveLatestData &&
       isScrollingUp &&
       scrollTop / scrollHeight < 1 - threshold
     ) {
-      loadTypeRef.current = ENTRY_TYPE.PREPEND;
-      isLoadingRef.current = true;
-
-      try {
-        const hasMoreData = await onLoadLatest();
-        if (!hasMoreData) {
-          isLoadingRef.current = false;
-        }
-      } catch (error) {
-        isLoadingRef.current = false;
-        console.error('Failed to load latest data:', error);
-      }
+      await loadLatest();
     }
-    /* eslint-disable react-hooks/exhaustive-deps */
-    // These refs are excluded from dependencies since their values are modified
-    // as a result/outcome of this callback's execution
-    // - isLoadingRef: Loading state ref
-    // - loadTypeRef: Load type ref
-  }, [containerRef, threshold, onLoadMore, onLoadLatest]);
+  }, [
+    containerRef,
+    isLoadingRef,
+    threshold,
+    hasLatestData,
+    onLoadMore,
+    loadMore,
+    loadLatest,
+  ]);
 
   const scrollToTop = useCallback(
     (options?: ScrollToOptions) => {

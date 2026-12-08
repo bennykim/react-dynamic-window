@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { ENTRY_TYPE } from '../../lib/constants';
-import { createArrayWithValue } from '../../lib/helpers';
+import { createArrayWithValue, createOffsets } from '../../lib/helpers';
 import type { LoadType } from '../../types';
 
 type UseItemStatesProps = {
@@ -13,6 +13,8 @@ type UseItemStatesProps = {
 
 type UseItemStatesReturn = {
   itemHeights: number[];
+  /** Prefix sums of `itemHeights` (length + 1 entries). */
+  itemOffsets: number[];
   expandedItems: boolean[];
   totalHeight: number;
   getItemOffset: (index: number) => number;
@@ -36,15 +38,13 @@ export const useItemStates = ({
     createArrayWithValue(totalItems, itemHeight),
   );
 
-  const totalHeight = useMemo(
-    () => itemHeights.reduce((sum, height) => sum + height, 0),
-    [itemHeights],
-  );
+  const itemOffsets = useMemo(() => createOffsets(itemHeights), [itemHeights]);
+  const totalHeight = itemOffsets[itemOffsets.length - 1];
 
   const getItemOffset = useCallback(
     (index: number) =>
-      itemHeights.slice(0, index).reduce((sum, height) => sum + height, 0),
-    [itemHeights],
+      itemOffsets[Math.min(Math.max(index, 0), itemOffsets.length - 1)],
+    [itemOffsets],
   );
 
   const isItemExpanded = useCallback(
@@ -105,6 +105,7 @@ export const useItemStates = ({
 
   return {
     itemHeights,
+    itemOffsets,
     expandedItems: expandedItemsRef.current,
     totalHeight,
     getItemOffset,

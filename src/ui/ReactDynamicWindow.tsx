@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
 } from 'react';
 
 import { useReactDynamicWindow } from '../hooks';
@@ -36,20 +37,32 @@ function ReactDynamicWindowComponent<T>(
     controls,
     onLoadMore,
     onLoadLatest,
+    getItemKey,
     children,
   }: ReactDynamicWindowProps<T>,
   ref: ForwardedRef<ReactDynamicWindowHandle>,
 ) {
-  const visualizedOptions = {
-    totalItems: createTotalItems(data.length),
-    itemHeight: createItemHeight(itemHeight),
-    bufferSize: createBufferSize(bufferSize),
-    threshold: createThreshold(threshold),
+  // Validate (and warn) once per value change, not on every scroll render.
+  const totalItems = useMemo(() => createTotalItems(data.length), [data.length]);
+  const validItemHeight = useMemo(
+    () => createItemHeight(itemHeight),
+    [itemHeight],
+  );
+  const validBufferSize = useMemo(
+    () => createBufferSize(bufferSize),
+    [bufferSize],
+  );
+  const validThreshold = useMemo(() => createThreshold(threshold), [threshold]);
+
+  const reactDynamicWindow = useReactDynamicWindow({
+    totalItems,
+    itemHeight: validItemHeight,
+    bufferSize: validBufferSize,
+    threshold: validThreshold,
     hasLatestData,
     onLoadMore,
     onLoadLatest,
-  };
-  const reactDynamicWindow = useReactDynamicWindow(visualizedOptions);
+  });
   const visibleData = useSequenceData(
     data,
     reactDynamicWindow.visibleRange.start,
@@ -94,9 +107,13 @@ function ReactDynamicWindowComponent<T>(
         {visibleData.map((item, index) => {
           const actualIndex = reactDynamicWindow.visibleRange.start + index;
 
+          const key = getItemKey
+            ? getItemKey(data[actualIndex], actualIndex)
+            : `item-${item.sequence}`;
+
           return (
             <WindowItem
-              key={`item-${item.sequence}`}
+              key={key}
               className={className}
               offset={getItemStyle(
                 reactDynamicWindow.getItemOffset(actualIndex),

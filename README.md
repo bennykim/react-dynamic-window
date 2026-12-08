@@ -74,6 +74,7 @@ function App() {
 | `ref`           | `Ref<ReactDynamicWindowHandle>` | -     | Imperative handle (`scrollToTop`)                 |
 | `onLoadMore`    | `() => void \| Promise<unknown>` | -    | Callback when more items needed                   |
 | `onLoadLatest`  | `() => Promise<boolean>`     | -        | Callback to load latest items                     |
+| `getItemKey`    | `(item: T, index: number) => Key` | -   | Stable key per item (recommended with `onLoadLatest`) |
 | `controls`      | `ReactDynamicWindowControls` | -        | **Deprecated** — use `ref` instead                |
 
 ## 🔄 Advanced Usage
@@ -151,6 +152,8 @@ Key concepts:
 - `hasLatestData`: Indicates whether new items are available at the top
 - `onLoadLatest`: Triggered only when scrolling to top AND `hasLatestData` is true
 - Return `true` from `onLoadLatest` if new items were loaded, `false` otherwise
+- Pass `hasLatestData={false}` to stop scroll-up loading entirely
+- Use `getItemKey` so prepended items don't re-use other rows' DOM
 - The component handles scroll position management automatically
 
 Typical use cases:
@@ -181,7 +184,8 @@ The component accepts a className prop and provides full control over item styli
 - Provides type-safe props with runtime validation
 - Implements memoization for optimal re-rendering
 - Uses virtual DOM for efficient updates
-- Handles window resize events automatically
+- Anchors the scroll position when rows above the viewport are measured or prepended
+- Finds the visible range with prefix sums and binary search (O(log n) per scroll)
 
 ## 🤝 Contributing
 

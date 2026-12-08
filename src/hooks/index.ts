@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { ENTRY_TYPE } from '../lib/constants';
-import { getInitialVisibleRange } from '../lib/helpers';
+import { findFirstIndex, getInitialVisibleRange } from '../lib/helpers';
 import type { LoadMoreHandler, LoadType, Threshold, VisibleRange } from '../types';
 import { useThrottle } from './common';
 import { useDataLoader, useItemStates, useViewport } from './internal';
@@ -64,6 +70,7 @@ export const useReactDynamicWindow = ({
 
   const {
     itemHeights,
+    itemOffsets,
     expandedItems,
     totalHeight,
     getItemOffset,
@@ -79,11 +86,41 @@ export const useReactDynamicWindow = ({
   });
 
   const { calculateVisibleRange } = useViewport({
-    itemHeights,
+    itemOffsets,
     containerRef,
     bufferSize,
     onVisibleRangeChange: changeVisibleRange,
   });
+
+  // Scroll anchoring: items are absolutely positioned, so the browser's own
+  // overflow-anchor cannot help. When items above the viewport get measured
+  // (scrolling up, prepended rows, late images), shift scrollTop by the same
+  // amount so the content the user is reading stays put. Length changes are
+  // left to the prepend handling in useDataLoader.
+  const previousOffsetsRef = useRef(itemOffsets);
+  useLayoutEffect(() => {
+    const previousOffsets = previousOffsetsRef.current;
+    previousOffsetsRef.current = itemOffsets;
+
+    const scrollElement = containerRef.current;
+    if (
+      !scrollElement ||
+      scrollElement.scrollTop === 0 ||
+      previousOffsets.length !== itemOffsets.length
+    ) {
+      return;
+    }
+
+    const { scrollTop } = scrollElement;
+    const anchorIndex = findFirstIndex(
+      previousOffsets.length - 1,
+      (index) => previousOffsets[index + 1] > scrollTop,
+    );
+    const shift = itemOffsets[anchorIndex] - previousOffsets[anchorIndex];
+    if (shift !== 0) {
+      scrollElement.scrollTop = scrollTop + shift;
+    }
+  }, [itemOffsets]);
 
   // Measured heights changed (resize, expand/collapse, data shrink):
   // the items in view may be different now even without a scroll event.
