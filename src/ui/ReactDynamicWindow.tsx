@@ -4,7 +4,6 @@ import {
   type Ref,
   forwardRef,
   memo,
-  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -14,7 +13,6 @@ import { useReactDynamicWindow } from '../hooks';
 import { useSequenceData } from '../hooks/composition';
 import { REACT_DYNAMIC_WINDOW } from '../lib/constants';
 import { getItemStyle } from '../lib/helpers';
-import { renderChildren } from '../lib/utils';
 import { styles } from '../styles';
 import {
   type ReactDynamicWindowHandle,
@@ -43,7 +41,10 @@ function ReactDynamicWindowComponent<T>(
   ref: ForwardedRef<ReactDynamicWindowHandle>,
 ) {
   // Validate (and warn) once per value change, not on every scroll render.
-  const totalItems = useMemo(() => createTotalItems(data.length), [data.length]);
+  const totalItems = useMemo(
+    () => createTotalItems(data.length),
+    [data.length],
+  );
   const validItemHeight = useMemo(
     () => createItemHeight(itemHeight),
     [itemHeight],
@@ -89,12 +90,10 @@ function ReactDynamicWindowComponent<T>(
     };
   }, [controls, scrollToTop]);
 
-  const getListStyle = useCallback(
-    () => ({
-      ...styles.list,
-      height: reactDynamicWindow.totalHeight,
-    }),
-    [reactDynamicWindow.totalHeight],
+  const { totalHeight } = reactDynamicWindow;
+  const listStyle = useMemo(
+    () => ({ ...styles.list, height: totalHeight }),
+    [totalHeight],
   );
 
   return (
@@ -103,29 +102,27 @@ function ReactDynamicWindowComponent<T>(
       style={styles.container}
       onScroll={reactDynamicWindow.handleScroll}
     >
-      <ul style={getListStyle()}>
-        {visibleData.map((item, index) => {
-          const actualIndex = reactDynamicWindow.visibleRange.start + index;
-
-          const key = getItemKey
-            ? getItemKey(data[actualIndex], actualIndex)
-            : `item-${item.sequence}`;
+      <ul style={listStyle}>
+        {visibleData.map((item) => {
+          const index = item.sequence;
 
           return (
             <WindowItem
-              key={key}
+              key={
+                getItemKey ? getItemKey(data[index], index) : `item-${index}`
+              }
               className={className}
               offset={getItemStyle(
-                reactDynamicWindow.getItemOffset(actualIndex),
+                reactDynamicWindow.getItemOffset(index),
                 itemHeight,
               )}
-              order={item.sequence}
+              order={index}
               data={item}
-              isExpanded={reactDynamicWindow.isItemExpanded(actualIndex)}
+              isExpanded={reactDynamicWindow.isItemExpanded(index)}
               updateItemHeight={reactDynamicWindow.updateItemHeight}
               toggleItemExpanded={reactDynamicWindow.toggleItemExpanded}
             >
-              {(props) => renderChildren(children, props)}
+              {children}
             </WindowItem>
           );
         })}

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { ENTRY_TYPE } from '../../lib/constants';
 import { createArrayWithValue, createOffsets } from '../../lib/helpers';
@@ -8,7 +8,6 @@ type UseItemStatesProps = {
   totalItems: number;
   itemHeight: number;
   loadType: LoadType;
-  onExpandedChange: () => void;
 };
 
 type UseItemStatesReturn = {
@@ -28,9 +27,8 @@ export const useItemStates = ({
   totalItems,
   itemHeight,
   loadType,
-  onExpandedChange,
 }: UseItemStatesProps): UseItemStatesReturn => {
-  const expandedItemsRef = useRef<boolean[]>(
+  const [expandedItems, setExpandedItems] = useState<boolean[]>(() =>
     createArrayWithValue(totalItems, false),
   );
 
@@ -48,8 +46,8 @@ export const useItemStates = ({
   );
 
   const isItemExpanded = useCallback(
-    (index: number) => expandedItemsRef.current[index],
-    [],
+    (index: number) => expandedItems[index] ?? false,
+    [expandedItems],
   );
 
   const updateItemHeight = useCallback((index: number, newHeight: number) => {
@@ -66,13 +64,15 @@ export const useItemStates = ({
     });
   }, []);
 
-  const toggleItemExpanded = useCallback(
-    (index: number) => {
-      expandedItemsRef.current[index] = !expandedItemsRef.current[index];
-      onExpandedChange();
-    },
-    [onExpandedChange],
-  );
+  const toggleItemExpanded = useCallback((index: number) => {
+    setExpandedItems((prev) => {
+      if (index >= prev.length) return prev;
+
+      const next = [...prev];
+      next[index] = !next[index];
+      return next;
+    });
+  }, []);
 
   const initializeNewItemStates = useCallback(() => {
     const syncLength = <T>(states: T[], initialState: T): T[] => {
@@ -97,16 +97,15 @@ export const useItemStates = ({
     };
 
     setItemHeights((currentHeights) => syncLength(currentHeights, itemHeight));
-    expandedItemsRef.current = syncLength(expandedItemsRef.current, false);
-    /* eslint-disable react-hooks/exhaustive-deps */
-    // loadType is excluded from the dependency array since it is only used to determine
-    // how to initialize item states and its changes should not trigger callback recreation
+    setExpandedItems((currentExpanded) => syncLength(currentExpanded, false));
+    // loadType only decides where new states go; it must not recreate the callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalItems, itemHeight]);
 
   return {
     itemHeights,
     itemOffsets,
-    expandedItems: expandedItemsRef.current,
+    expandedItems,
     totalHeight,
     getItemOffset,
     isItemExpanded,

@@ -3,6 +3,21 @@ import React, { memo, useCallback, useEffect, useRef } from 'react';
 import { renderChildren } from '../../lib/utils';
 import type { WindowItemProps } from '../../types';
 
+const shallowEqual = <T extends object>(a: T, b: T): boolean => {
+  const keys = Object.keys(a) as (keyof T)[];
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.is(a[key], b[key]))
+  );
+};
+
+// `offset` is a fresh style object every render; compare it by value so rows
+// that did not move or change skip rendering.
+const arePropsEqual = <T,>(
+  { offset: prevOffset, ...prev }: WindowItemProps<T>,
+  { offset: nextOffset, ...next }: WindowItemProps<T>,
+) => shallowEqual(prevOffset, nextOffset) && shallowEqual(prev, next);
+
 function WindowItemComponent<T>({
   order,
   className,
@@ -62,4 +77,5 @@ function WindowItemComponent<T>({
 
 export const WindowItem = memo(
   WindowItemComponent,
+  arePropsEqual,
 ) as typeof WindowItemComponent;

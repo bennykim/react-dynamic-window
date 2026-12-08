@@ -34,6 +34,10 @@ export const findFirstIndex = (
   return low;
 };
 
+/** Index of the item covering position `y` (first item ending below it). */
+export const findItemIndexAt = (offsets: number[], y: number): number =>
+  findFirstIndex(offsets.length - 1, (index) => offsets[index + 1] > y);
+
 export const getItemStyle = (
   offset: number,
   defaultHeight: number = REACT_DYNAMIC_WINDOW.DEFAULT_ITEM_HEIGHT,

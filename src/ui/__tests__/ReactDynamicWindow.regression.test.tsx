@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render } from '@testing-library/react';
 import { createRef } from 'react';
 
+import { mockScrollMetrics, wait } from '../../test-utils';
 import type {
   LoadMoreHandler,
   ReactDynamicWindowControls,
@@ -16,21 +17,8 @@ const ITEM_HEIGHT = 50;
 const createItems = (length: number): Item[] =>
   Array.from({ length }, (_, id) => ({ id }));
 
-const wait = (ms: number) =>
-  act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-
 const getScroller = (container: HTMLElement) =>
   container.firstChild as HTMLDivElement;
-
-/** Fakes the scroll metrics jsdom does not compute. */
-const mockScrollMetrics = (
-  element: HTMLElement,
-  metrics: { scrollTop: number; clientHeight: number; scrollHeight: number },
-) => {
-  Object.entries(metrics).forEach(([key, value]) => {
-    Object.defineProperty(element, key, { configurable: true, value });
-  });
-};
 
 const scrollToBottom = (element: HTMLElement) => {
   mockScrollMetrics(element, {
@@ -107,9 +95,52 @@ describe('ReactDynamicWindow regressions', () => {
       expect(FrameResizeObserver.created).toBe(settled.observers);
       // The measured 80px heights were applied.
       const list = container.querySelector('ul') as HTMLUListElement;
-      expect(parseInt(list.style.height, 10)).toBeGreaterThan(
-        50 * ITEM_HEIGHT,
+      expect(parseInt(list.style.height, 10)).toBeGreaterThan(50 * ITEM_HEIGHT);
+    });
+  });
+
+  describe('row memoization', () => {
+    it('re-renders only rows entering the range when scrolling', () => {
+      const renders = new Map<number, number>();
+      const { container } = render(
+        <ReactDynamicWindow
+          data={createItems(100)}
+          itemHeight={ITEM_HEIGHT}
+          bufferSize={1}
+        >
+          {({ data }) => {
+            renders.set(data.id, (renders.get(data.id) ?? 0) + 1);
+            return <div>{data.id}</div>;
+          }}
+        </ReactDynamicWindow>,
       );
+      const scroller = getScroller(container);
+
+      mockScrollMetrics(scroller, {
+        scrollTop: 0,
+        clientHeight: 500,
+        scrollHeight: 5000,
+      });
+      fireEvent.scroll(scroller);
+      const mountedIds = [...container.querySelectorAll('li')].map((li) =>
+        Number(li.textContent),
+      );
+      const before = new Map(renders);
+
+      act(() => {
+        mockScrollMetrics(scroller, { scrollTop: 100 });
+        // Bypass the 50ms throttle: advance its clock past the window.
+        jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+        fireEvent.scroll(scroller);
+      });
+
+      const rerendered = mountedIds.filter(
+        (id) => renders.get(id) !== before.get(id),
+      );
+      expect(rerendered).toEqual([]);
+      expect(container.querySelectorAll('li')[0]).not.toHaveTextContent(
+        String(mountedIds[0]),
+      ); // the range did move
     });
   });
 

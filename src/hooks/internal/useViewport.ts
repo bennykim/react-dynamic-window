@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { findFirstIndex } from '../../lib/helpers';
+import { findFirstIndex, findItemIndexAt } from '../../lib/helpers';
 import type { VisibleRange } from '../../types';
 
 type UseViewportProps = {
@@ -29,21 +29,16 @@ export const useViewport = ({
     const viewportEnd = scrollTop + clientHeight;
     const itemCount = itemOffsets.length - 1;
 
-    // First item whose bottom reaches the viewport top.
-    const firstVisible = findFirstIndex(
-      itemCount,
-      (index) => itemOffsets[index + 1] >= scrollTop,
-    );
-    // First item that starts below the viewport; keep it as a look-ahead.
+    const firstVisible = findItemIndexAt(itemOffsets, scrollTop);
+    // First item starting below the viewport, rendered as a look-ahead.
     const firstBelow = findFirstIndex(
       itemCount,
       (index) => itemOffsets[index] > viewportEnd,
     );
-    const end = Math.min(itemCount, firstBelow + 1);
 
     onVisibleRangeChange({
-      start: Math.max(0, Math.min(firstVisible, end) - bufferSize),
-      end: Math.min(itemCount, end + bufferSize),
+      start: Math.max(0, firstVisible - bufferSize),
+      end: Math.min(itemCount, firstBelow + 1 + bufferSize),
     });
   }, [itemOffsets, bufferSize, containerRef, onVisibleRangeChange]);
 

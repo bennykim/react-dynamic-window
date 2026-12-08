@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 
 import { ENTRY_TYPE } from '../../lib/constants';
+import { wait } from '../../test-utils';
 import { createThreshold } from '../../types';
 import {
   useReactDynamicWindow,
@@ -256,7 +257,7 @@ describe('useReactDynamicWindow', () => {
 
         act(() => result.current.handleScroll());
         // Wait out the 50ms throttle, then scroll up into the top 10%.
-        await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+        await wait(60);
         scroller.scrollTop = 100;
         await act(async () => result.current.handleScroll());
 
@@ -317,7 +318,7 @@ describe('useReactDynamicWindow', () => {
       expect(onLoadLatest).toHaveBeenCalledTimes(1);
 
       // Let the load-more release timer run, then ask for latest data again.
-      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      await wait(20);
       act(() => rerender({ ...props, totalItems: 110, hasLatestData: false }));
       act(() => rerender({ ...props, totalItems: 110, hasLatestData: true }));
 

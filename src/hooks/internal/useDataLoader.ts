@@ -9,7 +9,6 @@ type UseDataLoaderProps = {
   threshold: Threshold;
   itemHeight: number;
   hasLatestData?: boolean;
-  isLoadingRef: React.MutableRefObject<boolean>;
   loadTypeRef: React.MutableRefObject<LoadType>;
   onLoadMore?: LoadMoreHandler;
   onLoadLatest?: () => Promise<boolean>;
@@ -18,7 +17,7 @@ type UseDataLoaderProps = {
 
 type UseDataLoaderReturn = {
   scrollToTop: (options?: ScrollToOptions) => void;
-  handleInfiniteScroll: () => Promise<void>;
+  handleInfiniteScroll: () => void;
 };
 
 export const useDataLoader = ({
@@ -27,7 +26,6 @@ export const useDataLoader = ({
   threshold,
   itemHeight,
   hasLatestData,
-  isLoadingRef,
   loadTypeRef,
   onLoadMore,
   onLoadLatest,
@@ -36,7 +34,26 @@ export const useDataLoader = ({
   const previousTotalRef = useRef(totalItems);
   const scrollTopRef = useRef(0);
   const isManualScrollRef = useRef(false);
+  const isLoadingRef = useRef(false);
   const loadIdRef = useRef(0);
+
+  // Every load takes a token and only the newest token may release the lock,
+  // so a late settle can never unlock a different load still in flight.
+  const beginLoad = useCallback(
+    (loadType: LoadType) => {
+      loadTypeRef.current = loadType;
+      isLoadingRef.current = true;
+      loadIdRef.current += 1;
+      return loadIdRef.current;
+    },
+    [loadTypeRef],
+  );
+
+  const endLoad = useCallback((loadId: number) => {
+    if (loadIdRef.current === loadId) {
+      isLoadingRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -66,36 +83,16 @@ export const useDataLoader = ({
 
     onItemsInitialize();
     previousTotalRef.current = totalItems;
-    isLoadingRef.current = false;
+    // New data arrived: whatever load is current has done its job.
+    endLoad(loadIdRef.current);
   }, [
     totalItems,
     itemHeight,
     containerRef,
     onItemsInitialize,
-    isLoadingRef,
     loadTypeRef,
+    endLoad,
   ]);
-
-  // Every load takes a token and only the newest token may release the lock,
-  // so a late settle can never unlock a different load still in flight.
-  const beginLoad = useCallback(
-    (loadType: LoadType) => {
-      loadTypeRef.current = loadType;
-      isLoadingRef.current = true;
-      loadIdRef.current += 1;
-      return loadIdRef.current;
-    },
-    [isLoadingRef, loadTypeRef],
-  );
-
-  const endLoad = useCallback(
-    (loadId: number) => {
-      if (loadIdRef.current === loadId) {
-        isLoadingRef.current = false;
-      }
-    },
-    [isLoadingRef],
-  );
 
   const loadLatest = useCallback(async () => {
     if (!onLoadLatest) return;
@@ -123,14 +120,17 @@ export const useDataLoader = ({
     // list, failed request) cannot block every later load.
     if (!isPromiseLike(result)) return;
 
-    // Defer past React's commit of any data set inside the handler.
-    const release = () => setTimeout(() => endLoad(loadId), 0);
-    Promise.resolve(result).then(release, (error: unknown) => {
-      console.error('Failed to load more data:', error);
-      release();
-    });
+    Promise.resolve(result)
+      .catch((error: unknown) => {
+        console.error('Failed to load more data:', error);
+      })
+      // Defer past React's commit of any data set inside the handler.
+      .then(() => setTimeout(() => endLoad(loadId), 0));
   }, [onLoadMore, beginLoad, endLoad]);
 
+  // `hasLatestData` semantics (kept for backward compatibility):
+  // - reaching the top auto-loads only on an explicit `true`;
+  // - scrolling up loads unless it is explicitly `false`.
   useEffect(() => {
     const scrollElement = containerRef.current;
     if (!scrollElement || isLoadingRef.current || !hasLatestData) return;
@@ -138,9 +138,9 @@ export const useDataLoader = ({
     if (scrollElement.scrollTop === 0) {
       loadLatest();
     }
-  }, [containerRef, isLoadingRef, hasLatestData, loadLatest]);
+  }, [containerRef, hasLatestData, loadLatest]);
 
-  const handleInfiniteScroll = useCallback(async () => {
+  const handleInfiniteScroll = useCallback(() => {
     const scrollElement = containerRef.current;
     if (!scrollElement || isLoadingRef.current) return;
 
@@ -156,19 +156,15 @@ export const useDataLoader = ({
       return;
     }
 
-    // `undefined` keeps the legacy behavior of loading whenever asked;
-    // an explicit `false` means there is nothing newer to fetch.
-    const mayHaveLatestData = hasLatestData !== false;
     if (
-      mayHaveLatestData &&
+      hasLatestData !== false &&
       isScrollingUp &&
       scrollTop / scrollHeight < 1 - threshold
     ) {
-      await loadLatest();
+      loadLatest();
     }
   }, [
     containerRef,
-    isLoadingRef,
     threshold,
     hasLatestData,
     onLoadMore,

@@ -1,14 +1,13 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { ENTRY_TYPE } from '../lib/constants';
-import { findFirstIndex, getInitialVisibleRange } from '../lib/helpers';
-import type { LoadMoreHandler, LoadType, Threshold, VisibleRange } from '../types';
+import { findItemIndexAt, getInitialVisibleRange } from '../lib/helpers';
+import type {
+  LoadMoreHandler,
+  LoadType,
+  Threshold,
+  VisibleRange,
+} from '../types';
 import { useThrottle } from './common';
 import { useDataLoader, useItemStates, useViewport } from './internal';
 
@@ -49,18 +48,11 @@ export const useReactDynamicWindow = ({
   onLoadLatest,
 }: UseReactDynamicWindowProps): UseReactDynamicWindowReturn => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const isLoadingRef = useRef(false);
   const loadTypeRef = useRef<LoadType>(ENTRY_TYPE.PREPEND);
 
   const [visibleRange, setVisibleRange] = useState<VisibleRange>(() =>
     getInitialVisibleRange(containerRef, itemHeight, bufferSize, totalItems),
   );
-
-  // Both callbacks must keep a stable identity: they flow down to every
-  // WindowItem, whose ResizeObserver is re-created whenever they change.
-  const forceRender = useCallback(() => {
-    setVisibleRange((prev) => ({ ...prev }));
-  }, []);
 
   const changeVisibleRange = useCallback((nextRange: VisibleRange) => {
     setVisibleRange((prev) =>
@@ -82,7 +74,6 @@ export const useReactDynamicWindow = ({
     totalItems,
     itemHeight,
     loadType: loadTypeRef.current,
-    onExpandedChange: forceRender,
   });
 
   const { calculateVisibleRange } = useViewport({
@@ -92,41 +83,34 @@ export const useReactDynamicWindow = ({
     onVisibleRangeChange: changeVisibleRange,
   });
 
-  // Scroll anchoring: items are absolutely positioned, so the browser's own
-  // overflow-anchor cannot help. When items above the viewport get measured
-  // (scrolling up, prepended rows, late images), shift scrollTop by the same
-  // amount so the content the user is reading stays put. Length changes are
-  // left to the prepend handling in useDataLoader.
+  // Runs before paint whenever offsets change (measurement, expand/collapse,
+  // data shrink) so the anchored scroll position and the rendered rows
+  // never disagree for a frame.
   const previousOffsetsRef = useRef(itemOffsets);
   useLayoutEffect(() => {
     const previousOffsets = previousOffsetsRef.current;
     previousOffsetsRef.current = itemOffsets;
-
     const scrollElement = containerRef.current;
+
+    // Scroll anchoring: items are absolutely positioned, so the browser's
+    // overflow-anchor cannot help. When items above the viewport change
+    // height, shift scrollTop by the same amount to keep the content in
+    // place. Length changes are left to the prepend handling in useDataLoader.
     if (
-      !scrollElement ||
-      scrollElement.scrollTop === 0 ||
-      previousOffsets.length !== itemOffsets.length
+      scrollElement &&
+      scrollElement.scrollTop > 0 &&
+      previousOffsets.length === itemOffsets.length
     ) {
-      return;
+      const { scrollTop } = scrollElement;
+      const anchorIndex = findItemIndexAt(previousOffsets, scrollTop);
+      const shift = itemOffsets[anchorIndex] - previousOffsets[anchorIndex];
+      if (shift !== 0) {
+        scrollElement.scrollTop = scrollTop + shift;
+      }
     }
 
-    const { scrollTop } = scrollElement;
-    const anchorIndex = findFirstIndex(
-      previousOffsets.length - 1,
-      (index) => previousOffsets[index + 1] > scrollTop,
-    );
-    const shift = itemOffsets[anchorIndex] - previousOffsets[anchorIndex];
-    if (shift !== 0) {
-      scrollElement.scrollTop = scrollTop + shift;
-    }
-  }, [itemOffsets]);
-
-  // Measured heights changed (resize, expand/collapse, data shrink):
-  // the items in view may be different now even without a scroll event.
-  useEffect(() => {
     calculateVisibleRange();
-  }, [calculateVisibleRange]);
+  }, [itemOffsets, calculateVisibleRange]);
 
   const { scrollToTop, handleInfiniteScroll } = useDataLoader({
     containerRef,
@@ -134,7 +118,6 @@ export const useReactDynamicWindow = ({
     threshold,
     itemHeight,
     hasLatestData,
-    isLoadingRef,
     loadTypeRef,
     onLoadMore,
     onLoadLatest,
