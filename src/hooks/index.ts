@@ -1,8 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ENTRY_TYPE } from '../lib/constants';
 import { getInitialVisibleRange } from '../lib/helpers';
-import type { LoadType, Threshold, VisibleRange } from '../types';
+import type { LoadMoreHandler, LoadType, Threshold, VisibleRange } from '../types';
 import { useThrottle } from './common';
 import { useDataLoader, useItemStates, useViewport } from './internal';
 
@@ -12,7 +12,7 @@ export type UseReactDynamicWindowProps = {
   bufferSize: number;
   threshold: Threshold;
   hasLatestData?: boolean;
-  onLoadMore?: () => void;
+  onLoadMore?: LoadMoreHandler;
   onLoadLatest?: () => Promise<boolean>;
 };
 
@@ -29,6 +29,9 @@ type UseReactDynamicWindowReturn = {
   isItemExpanded: (index: number) => boolean;
   scrollToTop: (options?: ScrollToOptions) => void;
 };
+
+const isSameRange = (a: VisibleRange, b: VisibleRange) =>
+  a.start === b.start && a.end === b.end;
 
 export const useReactDynamicWindow = ({
   totalItems,
@@ -47,6 +50,18 @@ export const useReactDynamicWindow = ({
     getInitialVisibleRange(containerRef, itemHeight, bufferSize, totalItems),
   );
 
+  // Both callbacks must keep a stable identity: they flow down to every
+  // WindowItem, whose ResizeObserver is re-created whenever they change.
+  const forceRender = useCallback(() => {
+    setVisibleRange((prev) => ({ ...prev }));
+  }, []);
+
+  const changeVisibleRange = useCallback((nextRange: VisibleRange) => {
+    setVisibleRange((prev) =>
+      isSameRange(prev, nextRange) ? prev : nextRange,
+    );
+  }, []);
+
   const {
     itemHeights,
     expandedItems,
@@ -60,17 +75,21 @@ export const useReactDynamicWindow = ({
     totalItems,
     itemHeight,
     loadType: loadTypeRef.current,
-    onVisibleRangeUpdate: () => {
-      setVisibleRange((prev) => ({ ...prev }));
-    },
+    onExpandedChange: forceRender,
   });
 
   const { calculateVisibleRange } = useViewport({
     itemHeights,
     containerRef,
     bufferSize,
-    chageVisibleRange: (updatedRange) => setVisibleRange(updatedRange),
+    onVisibleRangeChange: changeVisibleRange,
   });
+
+  // Measured heights changed (resize, expand/collapse, data shrink):
+  // the items in view may be different now even without a scroll event.
+  useEffect(() => {
+    calculateVisibleRange();
+  }, [calculateVisibleRange]);
 
   const { scrollToTop, handleInfiniteScroll } = useDataLoader({
     containerRef,
@@ -78,8 +97,8 @@ export const useReactDynamicWindow = ({
     threshold,
     itemHeight,
     hasLatestData,
-    isLoadingRef: isLoadingRef,
-    loadTypeRef: loadTypeRef,
+    isLoadingRef,
+    loadTypeRef,
     onLoadMore,
     onLoadLatest,
     onItemsInitialize: initializeNewItemStates,

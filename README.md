@@ -71,9 +71,10 @@ function App() {
 | `threshold`     | `number`                     | `0.9`    | Scroll threshold for loading more items (0.1-1.0) |
 | `className`     | `string`                     | -        | Custom CSS class for list items                   |
 | `hasLatestData` | `boolean`                    | -        | Indicates if latest data is available             |
-| `controls`      | `ReactDynamicWindowControls` | -        | External controls for scroll management           |
-| `onLoadMore`    | `() => void`                 | Required | Callback when more items needed                   |
+| `ref`           | `Ref<ReactDynamicWindowHandle>` | -     | Imperative handle (`scrollToTop`)                 |
+| `onLoadMore`    | `() => void \| Promise<unknown>` | -    | Callback when more items needed                   |
 | `onLoadLatest`  | `() => Promise<boolean>`     | -        | Callback to load latest items                     |
+| `controls`      | `ReactDynamicWindowControls` | -        | **Deprecated** — use `ref` instead                |
 
 ## 🔄 Advanced Usage
 
@@ -99,26 +100,33 @@ The library automatically handles dynamic heights using ResizeObserver, making i
 
 ### External Controls
 
-You can control the scroll behavior externally using the controls prop:
+Attach a `ref` to control scrolling from outside the list:
 
 ```tsx
-const controls = {
-  scrollToTop: () => () => void,
-  // First function (provided by component) handles the scroll behavior
-  // Second function (user-defined) can be used for custom actions
-};
+import { useRef } from 'react';
+import {
+  ReactDynamicWindow,
+  type ReactDynamicWindowHandle,
+} from 'react-dynamic-window';
 
-<ReactDynamicWindow
-  controls={controls}
-  data={items}
->
-  {/* ... */}
-</ReactDynamicWindow>
+function Feed({ items }: { items: Item[] }) {
+  const listRef = useRef<ReactDynamicWindowHandle>(null);
 
-// Later in your code
-const scrollFn = controls.scrollToTop({ behavior: 'smooth' });
-scrollFn(); // Execute the returned function
+  return (
+    <>
+      <button onClick={() => listRef.current?.scrollToTop({ behavior: 'smooth' })}>
+        Top
+      </button>
+      <ReactDynamicWindow ref={listRef} data={items}>
+        {({ data }) => <ListItem data={data} />}
+      </ReactDynamicWindow>
+    </>
+  );
+}
 ```
+
+> The `controls` prop still works but is deprecated: it patches the object you
+> pass in. Prefer `ref`.
 
 ### Infinite Loading
 
@@ -137,6 +145,9 @@ The component supports infinite scrolling in both directions: loading more items
 
 Key concepts:
 
+- `onLoadMore`: Return a promise (e.g. an `async` function) so the list unlocks
+  loading once it settles, even when nothing was added (end of list, failed
+  request). A sync handler keeps loading locked until `data.length` changes.
 - `hasLatestData`: Indicates whether new items are available at the top
 - `onLoadLatest`: Triggered only when scrolling to top AND `hasLatestData` is true
 - Return `true` from `onLoadLatest` if new items were loaded, `false` otherwise

@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import packageJson from '../../package.json';
-import type { ReactDynamicWindowControls } from '../types';
+import type { ReactDynamicWindowHandle } from '../types';
 import { ReactDynamicWindow } from '../ui';
 import {
   ConfigurationPanel,
@@ -30,6 +30,7 @@ export default function Demo() {
   const [latestItems, setLatestItems] = useState<ListItem[]>([]);
   const [windowConfig, setWindowConfig] = useState(INITIAL_WINDOW_CONFIG);
   const [isGenerating, setIsGenerating] = useState(false);
+  const windowRef = useRef<ReactDynamicWindowHandle>(null);
 
   const { generationCount, startGeneration, stopGeneration, resetGeneration } =
     useAutoGenerateMockData(
@@ -95,21 +96,8 @@ export default function Demo() {
     windowConfig.loadMoreDelay,
   ]);
 
-  const controls = useMemo<ReactDynamicWindowControls>(
-    () => ({
-      scrollToTop: () => () => {
-        console.log('Scroll to top');
-      },
-    }),
-    [],
-  );
-
   const handleScrollToTop = () => {
-    const scrollFn = controls.scrollToTop({
-      top: 0,
-      behavior: 'smooth',
-    });
-    scrollFn();
+    windowRef.current?.scrollToTop({ behavior: 'smooth' });
   };
 
   const wrapItemClick = (onClick: () => void) => () => {
@@ -149,7 +137,7 @@ export default function Demo() {
             data={listItems}
             itemHeight={windowConfig.itemHeight}
             bufferSize={windowConfig.bufferSize}
-            controls={controls}
+            ref={windowRef}
             hasLatestData={latestItems.length > 0}
             onLoadLatest={handleLatestLoad}
             onLoadMore={handleLoadMore}

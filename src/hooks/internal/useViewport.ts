@@ -1,13 +1,12 @@
 import { useCallback } from 'react';
 
-import { REACT_DYNAMIC_WINDOW } from '../../lib/constants';
-import { VisibleRange } from '../../types';
+import type { VisibleRange } from '../../types';
 
 type UseViewportProps = {
   itemHeights: number[];
   containerRef: React.RefObject<HTMLDivElement>;
   bufferSize: number;
-  chageVisibleRange?: (range: VisibleRange) => void;
+  onVisibleRangeChange: (range: VisibleRange) => void;
 };
 
 type UseViewportReturn = {
@@ -18,13 +17,11 @@ export const useViewport = ({
   itemHeights,
   containerRef,
   bufferSize,
-  chageVisibleRange,
+  onVisibleRangeChange,
 }: UseViewportProps): UseViewportReturn => {
   const calculateVisibleRange = useCallback(() => {
     const scrollElement = containerRef.current;
-    if (!scrollElement) {
-      return REACT_DYNAMIC_WINDOW.INITIAL_RANGE;
-    }
+    if (!scrollElement) return;
 
     const { scrollTop, clientHeight } = scrollElement;
     const viewportEnd = scrollTop + clientHeight;
@@ -63,8 +60,8 @@ export const useViewport = ({
       end: Math.min(itemHeights.length, end + bufferSize),
     };
 
-    chageVisibleRange?.(newRange);
-  }, [itemHeights, bufferSize, containerRef, chageVisibleRange]);
+    onVisibleRangeChange(newRange);
+  }, [itemHeights, bufferSize, containerRef, onVisibleRangeChange]);
 
   return {
     calculateVisibleRange,

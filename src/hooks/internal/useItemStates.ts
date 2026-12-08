@@ -8,7 +8,7 @@ type UseItemStatesProps = {
   totalItems: number;
   itemHeight: number;
   loadType: LoadType;
-  onVisibleRangeUpdate: () => void;
+  onExpandedChange: () => void;
 };
 
 type UseItemStatesReturn = {
@@ -26,7 +26,7 @@ export const useItemStates = ({
   totalItems,
   itemHeight,
   loadType,
-  onVisibleRangeUpdate,
+  onExpandedChange,
 }: UseItemStatesProps): UseItemStatesReturn => {
   const expandedItemsRef = useRef<boolean[]>(
     createArrayWithValue(totalItems, false),
@@ -52,50 +52,52 @@ export const useItemStates = ({
     [],
   );
 
-  const updateItemHeight = useCallback(
-    (index: number, newHeight: number) => {
-      setItemHeights((prev) => {
-        const newHeights = [...prev];
-        newHeights[index] = newHeight;
-        return newHeights;
-      });
-      onVisibleRangeUpdate();
-    },
-    [onVisibleRangeUpdate],
-  );
+  const updateItemHeight = useCallback((index: number, newHeight: number) => {
+    setItemHeights((prev) => {
+      // Returning `prev` lets React bail out: an unchanged measurement
+      // (e.g. ResizeObserver's initial callback) must not trigger a render.
+      if (index >= prev.length || prev[index] === newHeight) {
+        return prev;
+      }
+
+      const newHeights = [...prev];
+      newHeights[index] = newHeight;
+      return newHeights;
+    });
+  }, []);
 
   const toggleItemExpanded = useCallback(
     (index: number) => {
       expandedItemsRef.current[index] = !expandedItemsRef.current[index];
-      onVisibleRangeUpdate();
+      onExpandedChange();
     },
-    [onVisibleRangeUpdate],
+    [onExpandedChange],
   );
 
   const initializeNewItemStates = useCallback(() => {
-    const initializeItemState = <T>(existingStates: T[], initialState: T) => {
-      if (existingStates.length >= totalItems) {
-        return existingStates;
+    const syncLength = <T>(states: T[], initialState: T): T[] => {
+      if (states.length === totalItems) {
+        return states;
+      }
+
+      // Data shrank (filter, refresh, ...): drop the trailing states so the
+      // total height matches the data. Mounted items are re-measured anyway.
+      if (states.length > totalItems) {
+        return states.slice(0, totalItems);
       }
 
       const newStates = createArrayWithValue(
-        totalItems - existingStates.length,
+        totalItems - states.length,
         initialState,
       );
 
       return loadType === ENTRY_TYPE.PREPEND
-        ? [...newStates, ...existingStates]
-        : [...existingStates, ...newStates];
+        ? [...newStates, ...states]
+        : [...states, ...newStates];
     };
 
-    setItemHeights((currentHeights) =>
-      initializeItemState(currentHeights, itemHeight),
-    );
-
-    expandedItemsRef.current = initializeItemState(
-      expandedItemsRef.current,
-      false,
-    );
+    setItemHeights((currentHeights) => syncLength(currentHeights, itemHeight));
+    expandedItemsRef.current = syncLength(expandedItemsRef.current, false);
     /* eslint-disable react-hooks/exhaustive-deps */
     // loadType is excluded from the dependency array since it is only used to determine
     // how to initialize item states and its changes should not trigger callback recreation

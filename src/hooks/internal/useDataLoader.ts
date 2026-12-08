@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { ENTRY_TYPE } from '../../lib/constants';
-import type { LoadType, Threshold } from '../../types';
+import type { LoadMoreHandler, LoadType, Threshold } from '../../types';
 
 type UseDataLoaderProps = {
   containerRef: React.RefObject<HTMLDivElement>;
@@ -11,7 +11,7 @@ type UseDataLoaderProps = {
   hasLatestData?: boolean;
   isLoadingRef: React.MutableRefObject<boolean>;
   loadTypeRef: React.MutableRefObject<LoadType>;
-  onLoadMore?: () => void;
+  onLoadMore?: LoadMoreHandler;
   onLoadLatest?: () => Promise<boolean>;
   onItemsInitialize: () => void;
 };
@@ -31,12 +31,12 @@ export const useDataLoader = ({
   loadTypeRef,
   onLoadMore,
   onLoadLatest,
-
   onItemsInitialize,
 }: UseDataLoaderProps): UseDataLoaderReturn => {
   const previousTotalRef = useRef(totalItems);
   const scrollTopRef = useRef(0);
   const isManualScrollRef = useRef(false);
+  const loadMoreIdRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -119,7 +119,29 @@ export const useDataLoader = ({
     if (onLoadMore && bottomScrollPercentage > threshold) {
       loadTypeRef.current = ENTRY_TYPE.APPEND;
       isLoadingRef.current = true;
-      onLoadMore();
+
+      const loadId = ++loadMoreIdRef.current;
+      const result = onLoadMore();
+
+      // A sync handler keeps the lock until `totalItems` changes. A promise
+      // also releases it once settled, so a load that adds nothing (end of
+      // list, failed request) cannot block every later load.
+      if (isPromiseLike(result)) {
+        const releaseLock = () => {
+          // Defer past React's commit of any data set inside the handler,
+          // and ignore a settle that belongs to an outdated load.
+          setTimeout(() => {
+            if (loadMoreIdRef.current === loadId) {
+              isLoadingRef.current = false;
+            }
+          }, 0);
+        };
+
+        Promise.resolve(result).then(releaseLock, (error: unknown) => {
+          console.error('Failed to load more data:', error);
+          releaseLock();
+        });
+      }
       return;
     }
 
@@ -168,3 +190,6 @@ export const useDataLoader = ({
     handleInfiniteScroll,
   };
 };
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | undefined)?.then === 'function';

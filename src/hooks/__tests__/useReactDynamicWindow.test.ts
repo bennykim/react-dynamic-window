@@ -57,6 +57,34 @@ describe('useReactDynamicWindow', () => {
       );
     });
 
+    it('should keep the same heights array when the height is unchanged', () => {
+      const { result } = renderHook(() => useReactDynamicWindow(mockProps));
+      const before = result.current.itemHeights;
+
+      act(() => {
+        result.current.updateItemHeight(0, mockProps.itemHeight);
+        result.current.updateItemHeight(mockProps.totalItems + 5, 999);
+      });
+
+      expect(result.current.itemHeights).toBe(before);
+    });
+
+    it('should keep callback identities stable across renders', () => {
+      const { result, rerender } = renderHook(() =>
+        useReactDynamicWindow(mockProps),
+      );
+      const { updateItemHeight, toggleItemExpanded } = result.current;
+
+      act(() => {
+        updateItemHeight(0, 120);
+        toggleItemExpanded(0);
+      });
+      rerender();
+
+      expect(result.current.updateItemHeight).toBe(updateItemHeight);
+      expect(result.current.toggleItemExpanded).toBe(toggleItemExpanded);
+    });
+
     it('should calculate item offset correctly', () => {
       const { result } = renderHook(() => useReactDynamicWindow(mockProps));
 
@@ -154,6 +182,21 @@ describe('useReactDynamicWindow', () => {
 
       expect(result.current.itemHeights).toHaveLength(newTotalItems);
       expect(result.current.expandedItems).toHaveLength(newTotalItems);
+    });
+
+    it('should truncate item states when data shrinks', () => {
+      const { result, rerender } = renderHook(
+        (props) => useReactDynamicWindow(props),
+        { initialProps: mockProps },
+      );
+
+      act(() => {
+        rerender({ ...mockProps, totalItems: 10 });
+      });
+
+      expect(result.current.itemHeights).toHaveLength(10);
+      expect(result.current.expandedItems).toHaveLength(10);
+      expect(result.current.totalHeight).toBe(10 * mockProps.itemHeight);
     });
 
     it('should handle prepend updates correctly', () => {

@@ -34,6 +34,17 @@ export type WindowItemProps<T> = {
   children?: WindowItemChildrenProps<T> | React.ReactNode;
 };
 
+/**
+ * Called when the user scrolls past `threshold`. Return a promise to let the
+ * list release its loading lock once it settles, even if no item was added.
+ */
+export type LoadMoreHandler = () => void | PromiseLike<unknown>;
+
+export type ReactDynamicWindowHandle = {
+  scrollToTop: (options?: ScrollToOptions) => void;
+};
+
+/** @deprecated Use a `ref` with {@link ReactDynamicWindowHandle} instead. */
 export type ReactDynamicWindowControls = {
   scrollToTop: (props: ScrollToOptions) => () => void;
 };
@@ -45,8 +56,9 @@ export type ReactDynamicWindowProps<T> = {
   bufferSize?: number;
   threshold?: number;
   hasLatestData?: boolean;
+  /** @deprecated Use a `ref` with {@link ReactDynamicWindowHandle} instead. */
   controls?: ReactDynamicWindowControls;
-  onLoadMore?: () => void;
+  onLoadMore?: LoadMoreHandler;
   onLoadLatest?: () => Promise<boolean>;
   children?: WindowItemChildrenProps<T> | React.ReactNode;
 };

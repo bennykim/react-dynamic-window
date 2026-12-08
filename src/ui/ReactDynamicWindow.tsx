@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect } from 'react';
+import {
+  type ForwardedRef,
+  type ReactElement,
+  type Ref,
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+} from 'react';
 
 import { useReactDynamicWindow } from '../hooks';
 import { useSequenceData } from '../hooks/composition';
@@ -7,6 +16,7 @@ import { getItemStyle } from '../lib/helpers';
 import { renderChildren } from '../lib/utils';
 import { styles } from '../styles';
 import {
+  type ReactDynamicWindowHandle,
   type ReactDynamicWindowProps,
   createBufferSize,
   createItemHeight,
@@ -15,18 +25,21 @@ import {
 } from '../types';
 import { WindowItem } from './components/WindowItem';
 
-function ReactDynamicWindowComponent<T>({
-  className,
-  data,
-  itemHeight = REACT_DYNAMIC_WINDOW.DEFAULT_ITEM_HEIGHT,
-  bufferSize = REACT_DYNAMIC_WINDOW.DEFAULT_BUFFER_SIZE,
-  threshold = REACT_DYNAMIC_WINDOW.DEFAULT_THRESHOLD,
-  hasLatestData,
-  controls,
-  onLoadMore,
-  onLoadLatest,
-  children,
-}: ReactDynamicWindowProps<T>) {
+function ReactDynamicWindowComponent<T>(
+  {
+    className,
+    data,
+    itemHeight = REACT_DYNAMIC_WINDOW.DEFAULT_ITEM_HEIGHT,
+    bufferSize = REACT_DYNAMIC_WINDOW.DEFAULT_BUFFER_SIZE,
+    threshold = REACT_DYNAMIC_WINDOW.DEFAULT_THRESHOLD,
+    hasLatestData,
+    controls,
+    onLoadMore,
+    onLoadLatest,
+    children,
+  }: ReactDynamicWindowProps<T>,
+  ref: ForwardedRef<ReactDynamicWindowHandle>,
+) {
   const visualizedOptions = {
     totalItems: createTotalItems(data.length),
     itemHeight: createItemHeight(itemHeight),
@@ -43,22 +56,25 @@ function ReactDynamicWindowComponent<T>({
     reactDynamicWindow.visibleRange.end,
   );
 
-  const handleScroll = useCallback(() => {
-    reactDynamicWindow.handleScroll();
-  }, [reactDynamicWindow]);
+  const { scrollToTop } = reactDynamicWindow;
 
+  useImperativeHandle(ref, () => ({ scrollToTop }), [scrollToTop]);
+
+  // Legacy `controls` API: wrap the caller's scrollToTop exactly once per
+  // controls object and restore it on cleanup, so wrappers never pile up.
   useEffect(() => {
-    if (controls && controls.scrollToTop) {
-      const originalScrollToTop = controls.scrollToTop;
+    if (!controls?.scrollToTop) return;
 
-      controls.scrollToTop = (options: ScrollOptions) => () => {
-        const originalFn = originalScrollToTop(options);
-        originalFn();
+    const originalScrollToTop = controls.scrollToTop;
+    controls.scrollToTop = (options) => () => {
+      originalScrollToTop(options)();
+      scrollToTop(options);
+    };
 
-        reactDynamicWindow.scrollToTop(options);
-      };
-    }
-  }, [controls, reactDynamicWindow]);
+    return () => {
+      controls.scrollToTop = originalScrollToTop;
+    };
+  }, [controls, scrollToTop]);
 
   const getListStyle = useCallback(
     () => ({
@@ -72,7 +88,7 @@ function ReactDynamicWindowComponent<T>({
     <div
       ref={reactDynamicWindow.containerRef}
       style={styles.container}
-      onScroll={handleScroll}
+      onScroll={reactDynamicWindow.handleScroll}
     >
       <ul style={getListStyle()}>
         {visibleData.map((item, index) => {
@@ -101,6 +117,9 @@ function ReactDynamicWindowComponent<T>({
   );
 }
 
+// forwardRef/memo erase the generic parameter; restore it for callers.
 export const ReactDynamicWindow = memo(
-  ReactDynamicWindowComponent,
-) as typeof ReactDynamicWindowComponent;
+  forwardRef(ReactDynamicWindowComponent),
+) as <T>(
+  props: ReactDynamicWindowProps<T> & { ref?: Ref<ReactDynamicWindowHandle> },
+) => ReactElement;

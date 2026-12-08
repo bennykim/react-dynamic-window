@@ -6,7 +6,9 @@ export { useSequenceData } from './hooks/composition';
 export type {
   BufferSize,
   ItemHeight,
+  LoadMoreHandler,
   ReactDynamicWindowControls,
+  ReactDynamicWindowHandle,
   ReactDynamicWindowProps,
   Threshold,
   TotalItems,
